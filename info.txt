@@ -1,3 +1,6 @@
 create .env 
 copy the contents of .env.example to .env
 docker compose up -d --build    
+
+
+done

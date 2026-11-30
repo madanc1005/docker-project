@@ -140,4 +140,8 @@ pipeline {
             echo 'Jenkins pipeline execution completed.'
         }
     }
+<<<<<<< HEAD
+    }
+=======
 }
+>>>>>>> df31baf (Test automatic Jenkins trigger)
