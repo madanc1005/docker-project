@@ -9,6 +9,7 @@ pipeline {
 
     stages {
 
+        // 1. Checkout source code
         stage('Checkout') {
             steps {
                 echo 'Pulling application source code...'
@@ -16,6 +17,7 @@ pipeline {
             }
         }
 
+        // 2. Validate Docker Compose
         stage('Validate Docker Compose') {
             steps {
                 withCredentials([
@@ -29,11 +31,20 @@ pipeline {
                         variable: 'MYSQL_ROOT_PASSWORD'
                     )
                 ]) {
-                    sh 'docker compose -f $COMPOSE_FILE config --quiet'
+                    sh '''
+                        set -eu
+
+                        echo "Validating Docker Compose configuration..."
+
+                        docker compose -f "$COMPOSE_FILE" config --quiet
+
+                        echo "Docker Compose configuration is valid!"
+                    '''
                 }
             }
         }
 
+        // 3. Build Docker images
         stage('Build Docker Images') {
             steps {
                 withCredentials([
@@ -48,13 +59,19 @@ pipeline {
                     )
                 ]) {
                     sh '''
+                        set -eu
+
                         echo "Building frontend and backend images..."
-                        docker compose -f $COMPOSE_FILE build
+
+                        docker compose -f "$COMPOSE_FILE" build
+
+                        echo "Docker images built successfully!"
                     '''
                 }
             }
         }
 
+        // 4. Deploy application
         stage('Deploy Application') {
             steps {
                 withCredentials([
@@ -69,41 +86,81 @@ pipeline {
                     )
                 ]) {
                     sh '''
+                        set -eu
+
                         echo "Starting application..."
-                        docker compose -f $COMPOSE_FILE up -d --remove-orphans
+
+                        docker compose -f "$COMPOSE_FILE" up -d --remove-orphans
+
+                        echo "Application deployment command completed!"
                     '''
                 }
             }
         }
 
+        // 5. Verify deployment
         stage('Verify Deployment') {
             steps {
-                sh '''
-                    echo "Checking application health..."
+                withCredentials([
+                    usernamePassword(
+                        credentialsId: 'ecommerce-db-credentials',
+                        usernameVariable: 'DB_USER',
+                        passwordVariable: 'DB_PASSWORD'
+                    ),
+                    string(
+                        credentialsId: 'ecommerce-mysql-root-password',
+                        variable: 'MYSQL_ROOT_PASSWORD'
+                    )
+                ]) {
+                    sh '''
+                        set -eu
 
-                    for i in $(seq 1 30); do
-                        if curl -fsS "$APP_URL" > /dev/null; then
-                            echo "Frontend is responding successfully!"
-                            break
-                        fi
+                        echo "Checking Jenkins credentials..."
 
-                        if [ "$i" -eq 30 ]; then
-                            echo "Application did not become ready!"
-                            docker compose -f $COMPOSE_FILE ps
-                            exit 1
-                        fi
+                        test -n "$DB_USER"
+                        test -n "$DB_PASSWORD"
+                        test -n "$MYSQL_ROOT_PASSWORD"
 
-                        echo "Waiting for application..."
-                        sleep 10
-                    done
+                        echo "All required credentials are available!"
 
-                    docker compose -f $COMPOSE_FILE ps
-                '''
+                        echo "Checking frontend health..."
+
+                        for i in $(seq 1 30); do
+
+                            if curl -fsS "$APP_URL" > /dev/null; then
+                                echo "Frontend is responding successfully!"
+                                break
+                            fi
+
+                            if [ "$i" -eq 30 ]; then
+                                echo "Frontend did not become ready!"
+
+                                docker ps -a \
+                                  --filter label=com.docker.compose.project=ecommerce-platform
+
+                                exit 1
+                            fi
+
+                            echo "Waiting for frontend..."
+                            sleep 10
+                        done
+
+                        echo "Checking Docker container status..."
+
+                        docker ps -a \
+                          --filter label=com.docker.compose.project=ecommerce-platform \
+                          --format "table {{.Names}}\\t{{.Status}}\\t{{.Ports}}"
+
+                        echo "Deployment verification completed!"
+                    '''
+                }
             }
         }
     }
 
+    // 6. Post-build actions
     post {
+
         success {
             echo 'Application deployed successfully!'
 
@@ -140,8 +197,5 @@ pipeline {
             echo 'Jenkins pipeline execution completed.'
         }
     }
-<<<<<<< HEAD
-    }
-=======
 }
->>>>>>> df31baf (Test automatic Jenkins trigger)
+
